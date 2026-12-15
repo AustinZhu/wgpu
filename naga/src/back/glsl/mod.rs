@@ -180,6 +180,9 @@ bitflags::bitflags! {
         const PLAIN_UNIFORMS = 0x80;
         /// Leave out the `#version` line, for hosts that write their own.
         const OMIT_VERSION = 0x100;
+        /// Extend Z from (0, 1) to (-1, 1) without flipping Y, for hosts
+        /// that already draw with the target's Y convention.
+        const EXTEND_DEPTH = 0x200;
     }
 }
 

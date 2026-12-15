@@ -2073,6 +2073,19 @@ impl<'a, W: Write> Writer<'a, W> {
                             write!(self.out, "{level}")?;
                         }
 
+                        if ep.stage == ShaderStage::Vertex
+                            && self
+                                .options
+                                .writer_flags
+                                .contains(WriterFlags::EXTEND_DEPTH)
+                        {
+                            writeln!(
+                                self.out,
+                                "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;",
+                            )?;
+                            write!(self.out, "{level}")?;
+                        }
+
                         if is_vertex_stage
                             && self
                                 .options
