@@ -136,7 +136,13 @@ impl<'a, W: Write> Writer<'a, W> {
         let es = self.options.version.is_es();
 
         // Write the version (It must be the first thing or it isn't a valid glsl output)
-        writeln!(self.out, "#version {}", self.options.version)?;
+        if !self
+            .options
+            .writer_flags
+            .contains(WriterFlags::OMIT_VERSION)
+        {
+            writeln!(self.out, "#version {}", self.options.version)?;
+        }
         // Write all the needed extensions
         //
         // This used to be the last thing being written as it allowed to search for features while
@@ -697,6 +703,18 @@ impl<'a, W: Write> Writer<'a, W> {
         handle: Handle<crate::GlobalVariable>,
         global: &crate::GlobalVariable,
     ) -> BackendResult {
+        let plain_uniform = global.space == crate::AddressSpace::Uniform
+            && self
+                .options
+                .writer_flags
+                .contains(WriterFlags::PLAIN_UNIFORMS);
+        if plain_uniform {
+            write!(self.out, "uniform ")?;
+            let name = self.get_global_name(handle, global);
+            self.reflection_names_globals.insert(handle, name);
+            return self.write_simple_global(handle, global);
+        }
+
         self.write_global_layout(global)?;
 
         if let crate::AddressSpace::Storage { access } = global.space {
@@ -981,6 +999,37 @@ impl<'a, W: Write> Writer<'a, W> {
         }
     }
 
+    fn source_names(&self) -> bool {
+        self.options
+            .writer_flags
+            .contains(WriterFlags::SOURCE_NAMES)
+    }
+
+    /// The source name of the vertex input at `location`, when vertex inputs
+    /// keep their source names.
+    fn vertex_input_name(&self, location: u32) -> Option<String> {
+        if !self.source_names() || self.entry_point.stage != ShaderStage::Vertex {
+            return None;
+        }
+        for arg in self.entry_point.function.arguments.iter() {
+            if let Some(crate::Binding::Location { location: l, .. }) = arg.binding {
+                if l == location {
+                    return arg.name.clone();
+                }
+            }
+            if let TypeInner::Struct { ref members, .. } = self.module.types[arg.ty].inner {
+                for member in members {
+                    if let Some(crate::Binding::Location { location: l, .. }) = member.binding {
+                        if l == location {
+                            return member.name.clone();
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// Helper method used to get a name for a global
     ///
     /// Globals have different naming schemes depending on their binding:
@@ -992,6 +1041,11 @@ impl<'a, W: Write> Writer<'a, W> {
         handle: Handle<crate::GlobalVariable>,
         global: &crate::GlobalVariable,
     ) -> String {
+        if self.source_names() {
+            if let Some(ref name) = global.name {
+                return name.clone();
+            }
+        }
         match (&global.binding, global.space) {
             (&Some(ref br), _) => {
                 format!(
@@ -1017,6 +1071,12 @@ impl<'a, W: Write> Writer<'a, W> {
         handle: Handle<crate::GlobalVariable>,
         global: &crate::GlobalVariable,
     ) -> BackendResult {
+        if self.source_names() {
+            if let Some(ref name) = global.name {
+                write!(self.out, "{name}")?;
+                return Ok(());
+            }
+        }
         match (&global.binding, global.space) {
             (&Some(ref br), _) => write!(
                 self.out,
@@ -1215,7 +1275,10 @@ impl<'a, W: Write> Writer<'a, W> {
             stage: self.entry_point.stage,
             options: VaryingOptions::from_writer_options(self.options, output),
         };
-        writeln!(self.out, " {vname};")?;
+        match (output, self.vertex_input_name(location)) {
+            (false, Some(name)) => writeln!(self.out, " {name};")?,
+            _ => writeln!(self.out, " {vname};")?,
+        }
 
         if let Some(location) = io_location {
             self.varying.insert(vname.to_string(), location);
@@ -1379,7 +1442,15 @@ impl<'a, W: Write> Writer<'a, W> {
                             if index != 0 {
                                 write!(self.out, ", ")?;
                             }
-                            write!(self.out, "{varying_name}")?;
+                            match member.binding {
+                                Some(crate::Binding::Location { location, .. }) => {
+                                    match self.vertex_input_name(location) {
+                                        Some(name) => write!(self.out, "{name}")?,
+                                        None => write!(self.out, "{varying_name}")?,
+                                    }
+                                }
+                                _ => write!(self.out, "{varying_name}")?,
+                            }
                         }
                         writeln!(self.out, ");")?;
                     }
@@ -1389,7 +1460,15 @@ impl<'a, W: Write> Writer<'a, W> {
                             stage,
                             options: VaryingOptions::from_writer_options(self.options, false),
                         };
-                        writeln!(self.out, "{varying_name};")?;
+                        match arg.binding {
+                            Some(crate::Binding::Location { location, .. }) => {
+                                match self.vertex_input_name(location) {
+                                    Some(name) => writeln!(self.out, "{name};")?,
+                                    None => writeln!(self.out, "{varying_name};")?,
+                                }
+                            }
+                            _ => writeln!(self.out, "{varying_name};")?,
+                        }
                     }
                 }
             }

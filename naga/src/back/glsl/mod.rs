@@ -169,6 +169,17 @@ bitflags::bitflags! {
         /// The variable gl_PointSize is intended for a shader to write the size of the point to be rasterized. It is measured in pixels.
         /// If gl_PointSize is not written to, its value is undefined in subsequent pipe stages.
         const FORCE_POINT_SIZE = 0x20;
+        /// Name bound resources and vertex inputs as the source names them,
+        /// instead of by group, binding and location.
+        ///
+        /// For hosts that look resources up by name. The caller must keep
+        /// those names unique and valid in GLSL.
+        const SOURCE_NAMES = 0x40;
+        /// Write each uniform global as a plain `uniform` declaration instead
+        /// of an interface block, so a host can set it by name.
+        const PLAIN_UNIFORMS = 0x80;
+        /// Leave out the `#version` line, for hosts that write their own.
+        const OMIT_VERSION = 0x100;
     }
 }
 
